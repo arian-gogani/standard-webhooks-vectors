@@ -50,6 +50,33 @@ symmetric half of the corpus agreeing with the Python verifier is tautological.
 The Node runner is what makes that half meaningful, because it reimplements
 both from scratch.
 
+## Adding a runner
+
+This is the part the corpus most needs from other people, so the protocol is
+deliberately trivial. A runner reads `vectors.json`, verifies each vector, and
+writes one JSON object per line to stdout:
+
+```json
+{"id": "symmetric/basic", "verdict": "PASS", "class": "ok", "recomputed": {"0": "v1,..."}}
+```
+
+`verdict` is `PASS` or `FAIL`. `class` is one of the rejection classes below;
+if your implementation has no taxonomy, emit `ok` or `signature_mismatch` and
+the class differences get reported as informational rather than as failures.
+`recomputed` only needs entries for signature entries carrying `produced_by`.
+
+Then point the reference verifier at it:
+
+```
+python3 verify.py --compare "your-command-here"
+```
+
+It reports verdict agreement, signature agreement, and lists every
+disagreement. `runners/node/run.mjs` is about 200 lines with no dependencies
+and is the model to copy. Wrapping an existing library is usually shorter,
+since the library already does the verification and the runner only has to
+translate its result into the two fields above.
+
 ## Corpus layout
 
 `vectors.json` has a `keys` table and a `vectors` array. Each vector carries:
