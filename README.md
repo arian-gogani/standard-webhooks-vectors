@@ -36,13 +36,53 @@ signer in `generate.py` is pinned to RFC 8032 section 7.1 TEST 1, asserted at
 import time, so the key material is checked against the standard's own
 published vector rather than against itself.
 
-**Not proven.** Both implementations were written by the same person, so their
-agreement is weaker evidence than agreement with an independently maintained
-library would be. The obvious next step, which has not been done, is to run the
-official Go, Python, JavaScript, Rust and Kotlin libraries from the
-standardwebhooks organisation against this corpus. Until that happens, this
-corpus demonstrates internal consistency and spec-reading, not ecosystem
-conformance.
+**Measured against the official reference libraries** (2026-12-10, from the
+standard-webhooks repository at HEAD, runners in `runners/official/`):
+
+| implementation | verdict agreement | signatures recomputed |
+|---|---|---|
+| official Go | 37/37 | 21/21 byte-identical |
+| official JavaScript | 35/37 | 21/21 byte-identical |
+| official Python | 34/37 | 21/21 byte-identical |
+
+Five implementations now produce byte-identical signatures for all 21
+recomputable entries: the two here plus the three official libraries. And all
+three official libraries accept both readings of all four `collision/*`
+vectors, so the signed-content ambiguity is demonstrated against the
+reference implementations themselves, not just against this repo's verifiers.
+
+**Every divergence is timestamp-header parsing**, and the three reference
+libraries disagree with each other, not just with this corpus:
+
+| header | official Python | official JS | official Go |
+|---|---|---|---|
+| `" 1767225540"` (leading space) | accept | accept | reject |
+| `"1767225540.0"` (float form) | accept | accept | reject |
+| `"１７６７２２５５４０"` (fullwidth) | accept | reject | reject |
+
+The mechanisms are one line each: Python parses with `float()`
+(`webhooks.py:57`), JavaScript with `parseInt(_, 10)` (`index.ts:108`), Go
+with `strconv.ParseInt` (`webhook.go:186`). Same wire bytes, three acceptance
+sets. All three re-serialize the parsed integer into the signed content, so
+these differences surface only for producers emitting nonstandard headers,
+but a message accepted by a Python consumer and rejected by a Go consumer is
+still an interoperability split between reference implementations.
+
+Two honest caveats on the green numbers. Go's 37/37 includes the advisory
+vectors because this corpus's strict timestamp parse was explicitly modelled
+on Go's `strconv.ParseInt`, so that agreement is partly by construction. And
+the fullwidth-digit vector is marked normative here while the official Python
+library accepts it; the spec says only "integer unix timestamp", so that
+marking may be too strict, and the vector may belong in the advisory group.
+
+Also measured: none of the three libraries crashes on any vector. Undecodable
+base64, a 63-byte ed25519 signature, an empty signature header, and a
+malformed entry followed by a valid one are all rejected with the library's
+own verification error, never an unhandled exception or panic.
+
+**Still not measured.** Rust, Ruby, C#, Java, Kotlin, PHP and Elixir. Both
+in-repo verifiers also still share an author; the official-library agreement
+above is now the stronger evidence.
 
 One further caveat worth stating rather than hiding: `generate.py` imports
 `sign_symmetric` and `symmetric_signed_content` from `verify.py`, so the
