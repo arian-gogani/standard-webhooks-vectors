@@ -3,3 +3,4 @@ __pycache__/
 .DS_Store
 .venv/
 runners/official/go/runner_out.jsonl
+runners/official/rust/target/

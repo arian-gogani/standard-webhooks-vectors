@@ -42,31 +42,37 @@ standard-webhooks repository at HEAD, runners in `runners/official/`):
 | implementation | verdict agreement | signatures recomputed |
 |---|---|---|
 | official Go | 37/37 | 21/21 byte-identical |
+| official Rust | 37/37 | 21/21 byte-identical |
 | official JavaScript | 35/37 | 21/21 byte-identical |
 | official Python | 34/37 | 21/21 byte-identical |
 | official Ruby | 34/37 | 21/21 byte-identical |
 
-Six implementations now produce byte-identical signatures for all 21
-recomputable entries: the two here plus the four official libraries. And all
-four official libraries accept both readings of all four `collision/*`
+Seven implementations now produce byte-identical signatures for all 21
+recomputable entries: the two here plus the five official libraries. And all
+five official libraries accept both readings of all four `collision/*`
 vectors, so the signed-content ambiguity is demonstrated against the
 reference implementations themselves, not just against this repo's verifiers.
 
-**Nearly every divergence is timestamp-header parsing**, and the four
-reference libraries disagree with each other, not just with this corpus. Four
-languages, four different parsers, four different acceptance sets:
+**Nearly every divergence is timestamp-header parsing**, and the five
+reference libraries split into exactly two camps on it, which is the more
+useful way to see it. The compiled languages with strict stdlib integer
+parsing (Go's `strconv.ParseInt`, Rust's `str::parse::<i64>()`) agree with
+each other on every case. The three dynamic-language parsers each diverge in
+their own direction:
 
-| header | Python | JS | Go | Ruby |
-|---|---|---|---|---|
-| `" 1767225540"` (leading space) | accept | accept | reject | accept |
-| `"01767225540"` (leading zero) | accept | accept | reject | **mis-parses** |
-| `"1767225540.0"` (float form) | accept | accept | reject | reject |
-| `"１７６７２２５５４０"` (fullwidth) | accept | reject | reject | reject |
+| header | Python | JS | Ruby | Go | Rust |
+|---|---|---|---|---|---|
+| `" 1767225540"` (leading space) | accept | accept | accept | reject | reject |
+| `"01767225540"` (leading zero) | accept | accept | **mis-parses** | accept | accept |
+| `"1767225540.0"` (float form) | accept | accept | reject | reject | reject |
+| `"１７６７２２５５４０"` (fullwidth) | accept | reject | reject | reject | reject |
 
 The mechanisms are one line each: Python parses with `float()`
-(`webhooks.py:57`), JavaScript with `parseInt(_, 10)` (`index.ts:108`), Go
-with `strconv.ParseInt` (`webhook.go:186`), Ruby with `Integer()`
-(`util.rb:29`). Same wire bytes, four acceptance sets.
+(`webhooks.py:57`), JavaScript with `parseInt(_, 10)` (`index.ts:108`), Ruby
+with `Integer()` (`util.rb:29`), Go with `strconv.ParseInt` (`webhook.go:186`),
+Rust with `str::parse::<i64>()` (`lib.rs:179`). Five libraries, five parsers,
+three distinct acceptance behaviors: loose (Python, JS), strict (Go, Rust),
+and the Ruby octal quirk below.
 
 Ruby's is the one worth staring at. `Integer("01767225540")` does not reject
 the leading zero and does not read it as decimal: it reads it as **octal**,
@@ -79,35 +85,41 @@ but authenticates a *different* timestamp than the bytes say.
 
 Ruby has one more divergence the others do not: it reads header keys
 case-sensitively (`headers["webhook-id"]`), so the mixed-case-names vector
-fails unless headers are lowercased upstream. The Python, JS and Go runners
-all normalize. HTTP field names are case-insensitive (RFC 9110 section 5.1),
+fails unless headers are lowercased upstream. The Python, JS, Go and Rust
+paths all normalize (Rust's `http::HeaderMap` is case-insensitive by
+construction). HTTP field names are case-insensitive (RFC 9110 section 5.1),
 so this is a real interop edge if the library is handed raw header casing.
 
-All four re-serialize the parsed integer into the signed content, so these
+All five re-serialize the parsed integer into the signed content, so these
 differences surface only for producers emitting nonstandard headers, but a
 message accepted by a Python consumer and rejected by a Go consumer (or
 silently mis-timestamped by a Ruby one) is still an interoperability split
 between reference implementations.
 
-Two honest caveats on the green numbers. Go's 37/37 includes the advisory
-vectors because this corpus's strict timestamp parse was explicitly modelled
-on Go's `strconv.ParseInt`, so that agreement is partly by construction. And
-the fullwidth-digit vector is marked normative here while the official Python
-library accepts it; the spec says only "integer unix timestamp", so that
-marking may be too strict, and the vector may belong in the advisory group.
+Two honest caveats on the green numbers. Go and Rust both score 37/37, and
+that includes the advisory timestamp vectors because this corpus's strict
+parse was explicitly modelled on Go's `strconv.ParseInt`; Rust's
+`str::parse::<i64>()` happens to make the same choices, so the two strict
+libraries agreeing with the corpus is partly by construction. It is still a
+real result that the two compiled-stdlib parsers agree with each other while
+the three dynamic ones each do not. And the fullwidth-digit vector is marked
+normative here while the official Python library accepts it; the spec says
+only "integer unix timestamp", so that marking may be too strict, and the
+vector may belong in the advisory group.
 
-Also measured: none of the four libraries crashes on any vector. Undecodable
+Also measured: none of the five libraries crashes on any vector. Undecodable
 base64, a 63-byte ed25519 signature, an empty signature header, and a
 malformed entry followed by a valid one are all rejected with the library's
 own verification error, never an unhandled exception or panic. (Ruby's
 `verify` runs `JSON.parse` on the body after the signature check passes, so
 the runner treats a post-verify parse/encoding error as the PASS it is; the
-non-JSON and non-UTF-8 payload vectors exercise this.)
+non-JSON and non-UTF-8 payload vectors exercise this. Rust is the cleanest of
+the set: it verifies raw `&[u8]` and takes `now` as a parameter, so its runner
+needs neither a clock patch nor a parser workaround.)
 
-**Still not measured.** Rust (no toolchain on the measuring machine), C#,
-Java, Kotlin, PHP and Elixir. Both in-repo verifiers also still share an
-author; the official-library agreement above is the stronger evidence. Four
-of the nine official libraries are now covered.
+**Still not measured.** C#, Java, Kotlin, PHP and Elixir. Both in-repo
+verifiers also still share an author; the official-library agreement above is
+the stronger evidence. Five of the nine official libraries are now covered.
 
 One further caveat worth stating rather than hiding: `generate.py` imports
 `sign_symmetric` and `symmetric_signed_content` from `verify.py`, so the

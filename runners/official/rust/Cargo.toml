@@ -1,0 +1,19 @@
+[package]
+name = "sw-corpus-runner"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Runner for the OFFICIAL standardwebhooks Rust reference library. Depends on it
+# by path from the sibling sw-reference checkout. Emits the corpus runner
+# protocol (one JSON object per line) on stdout.
+
+[[bin]]
+name = "run"
+path = "run.rs"
+
+[dependencies]
+standardwebhooks = { path = "../../../../sw-reference/libraries/rust" }
+serde_json = "1"
+http = "1"
+base64 = "0.22"
